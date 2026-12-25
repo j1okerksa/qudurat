@@ -5,10 +5,16 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 let mem = null;
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || { u: {} }; } catch (e) { return mem || { u: {} }; } };
 let DB = load(), S = null, canSave = true;
-const save = () => { if (S) { S.at = Date.now(); const o = load(); o.u[S.k] = S; o.last = DB.last; DB = o; } mem = DB; try { localStorage.setItem(KEY, JSON.stringify(DB)); canSave = true; } catch (e) { canSave = false; } };
+const save = () => { if (S) { S.at = Date.now(); const o = load(); o.u[S.k] = S; o.last = DB.last; o.dg = DB.dg; DB = o; } mem = DB; try { localStorage.setItem(KEY, JSON.stringify(DB)); canSave = true; } catch (e) { canSave = false; } };
 const norm = n => n.trim().replace(/\s+/g, ' ').replace(/[أإآ]/g, 'ا').toLowerCase();
 const fresh = (name, track) => ({ v: 1, k: norm(name), name: name.trim().slice(0, 40), track, lv: {}, ideas: {}, seen: {}, wr: {}, tw: {}, done: {}, log: {}, tests: [], past: [], day: 1, dx: null, plan: null, cur: null });
 const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3200); };
+/* الأرقام بنفس شكل ورقة قياس (١٢٣ والفاصلة ٫). يتحول النص بعد ما ينرسم، والمستخدم يقدر يرجعها 123 من حسابه */
+const arT = t => t.replace(/(\d)\.(?=\d)/g, '$1٫').replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]).replace(/%/g, '٪');
+const arN = n => { if (n.nodeType === 3) { if (/[\d%]/.test(n.data) && !(n.parentElement && n.parentElement.closest('textarea,script,style'))) n.data = arT(n.data); } else if (n.nodeType === 1) { const w = document.createTreeWalker(n, 4), l = []; while (w.nextNode()) l.push(w.currentNode); l.forEach(arN); } };
+const obs = new MutationObserver(m => m.forEach(x => x.type === 'characterData' ? arN(x.target) : x.addedNodes.forEach(arN)));
+const digits = () => { const en = DB.dg === 'en'; document.body.classList.toggle('en', en); obs.disconnect(); if (!en) { arN(document.body); obs.observe(document.body, { childList: true, subtree: true, characterData: true }); } };
+digits();
 let tick = null; const stop = () => { clearInterval(tick); tick = null; };
 const mmss = s => `<bdi dir="ltr">${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}</bdi>`;
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
@@ -31,7 +37,7 @@ function login() {
   $('#lf').onsubmit = e => { e.preventDefault(); const n = $('#nm').value; if (!norm(n)) return; const k = norm(n), ex = DB.u[k]; enter(ex || fresh(n, document.querySelector('[name=tr]:checked').value)); if (ex) toast('لقينا حفظ بهذا الاسم وكملنا عليه.'); };
   on('[data-u]', e => enter(us[e.dataset.u])); $('#imp').onclick = importView;
 }
-function enter(u) { S = u; DB.last = S.k; S.gap = S.at ? Math.floor((Date.now() - S.at) / 864e5) : 0; save(); if (!canSave) toast('المتصفح مانع الحفظ. التقدم بيضيع إذا قفلت الصفحة.'); $('#top').hidden = false; $('#who').textContent = S.name; history.replaceState(null, '', '#today'); route(); }
+function enter(u) { S = u; DB.last = S.k; S.gap = S.at ? Math.floor((Date.now() - S.at) / 864e5) : 0; if (S.cur && S.cur.items) S.cur.items.forEach((x, i) => { if (i > S.cur.p && x.r === undefined && IDEAS[x.id] && IDEAS[x.id].gens && x.s < VS) x.s = pickSeed(S, x.id); }); save(); if (!canSave) toast('المتصفح مانع الحفظ. التقدم بيضيع إذا قفلت الصفحة.'); $('#top').hidden = false; $('#who').textContent = S.name; history.replaceState(null, '', '#today'); route(); }
 $('#who').onclick = () => { location.hash = 'me'; };
 const b64 = u => { let r = ''; u.forEach(x => r += String.fromCharCode(x)); return btoa(r); }, pipe = async (u, T) => new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(T)).arrayBuffer());
 const pack = async () => { const u = new TextEncoder().encode(JSON.stringify({ ...S, cur: null, gap: 0 })); return self.CompressionStream ? 'Z' + b64(await pipe(u, new CompressionStream('gzip'))) : 'P' + b64(u); };
@@ -63,7 +69,7 @@ function dxIntro() {
 const dxList = p => DXP[p][1].split(' ').filter(k => !(S.track === 'n' && MOD[k].cat === 'al'));
 function dxRun() {
   const x = S.dx; let l = dxList(x.p); if (x.m >= l.length) { x.p++; x.m = 0; x.s = 0; x.sd = 1 + rnd(9e6); save(); if (x.p > 2) { S.lv = x.res; return finishDx(true); } return dxBreak(); }
-  const k = l[x.m], id = DX[k].split(' ')[x.s], q = makeQ(id, x.sd), tot = [0, 1, 2].reduce((a, i) => a + dxList(i).length, 0), dn = [0, 1, 2].slice(0, x.p).reduce((a, i) => a + dxList(i).length, 0) + x.m;
+  const k = l[x.m], id = DX[k].split(' ')[x.s]; if (!S.hr) return howView(dxRun); if (IDEAS[id].gens && x.sd < VS) { x.sd = pickSeed({ seen: {} }, id); save(); } const q = makeQ(id, x.sd), tot = [0, 1, 2].reduce((a, i) => a + dxList(i).length, 0), dn = [0, 1, 2].slice(0, x.p).reduce((a, i) => a + dxList(i).length, 0) + x.m;
   show(`<div class="run"><div class="row sp"><b>${DXP[x.p][0]}</b><button class="txt" id="ex">وقف وكمّل بعدين</button></div><div class="prog"><i style="width:${pct(dn, tot)}%"></i></div>${qBody(q)}${opts(q)}<div class="act"><button id="dk">ما أعرف</button></div></div>`);
   const go = ok => { x.n++; if (ok && x.s === 0) { x.s = 1; x.res[k] = 1; } else { x.res[k] = ok ? 2 : (x.s ? 1 : 0); x.m++; x.s = 0; } x.sd = 1 + rnd(9e6); save(); dxRun(); };
   on('.opts button', e => go(+e.dataset.i === q.k)); $('#dk').onclick = () => go(false); $('#ex').onclick = () => { S.k && save(); login(); };
@@ -113,7 +119,7 @@ function openB(d, i) {
 }
 function startQ(c) { S.cur = { p: 0, ...c }; if (c.mode === 'exam') S.cur.left = Math.round(c.items.length * 62.5); save(); run(); }
 const mark = (d, i) => { S.done[d] = S.done[d] || {}; S.done[d][i] = 1; if (dayDone(d) && S.day === d && d < 30) { S.day = d + 1; if (REVD.includes(d)) { makePlan(S, d + 1); S.re = d; } } save(); };
-const run = () => { stop(); $('#nav').innerHTML = ''; S.cur.mode === 'exam' ? exam() : learn(); };
+const run = () => { stop(); $('#nav').innerHTML = ''; if (!S.hr && S.cur.items.some(x => IDEAS[x.id].sec === 'q')) return howView(run); S.cur.mode === 'exam' ? exam() : learn(); };
 const exit = () => { stop(); save(); route(); };
 
 const opts = (q, sel, rev) => `<ul class="opts ${q.o.some(o => o.t.replace(/<[^>]+>/g, '').length > 24) ? 'long' : ''}">${q.o.map((o, i) => `<li><button data-i="${i}" class="${rev ? (i === q.k ? 'r' : i === sel ? 'x' : '') : i === sel ? 'sel' : ''}"${rev ? ' disabled' : ''}><i>${rev && i === q.k ? '✓' : rev && i === sel ? '✕' : 'أبجد'[i]}</i><span>${o.t}${rev && i === sel ? `<span class="sm"> (اختيارك)</span>` : ''}</span></button></li>`).join('')}</ul>`;
@@ -138,13 +144,13 @@ function card(it, n = 1) {
   const c = S.cur, d = IDEAS[it.id], q = makeQ(it.id, it.s), end = n >= q.s.length;
   show(`<div class="run stack">${head(c)}<div><div class="row"><span class="tag">شرح</span>${HOT.has(it.id) ? '<span class="tag hot">فكرة تتكرر في التجميعات</span>' : ''}</div><h1 style="font-size:28px;margin-top:10px">${d.name}</h1></div>
   <p class="rule">${d.rule}</p><p class="trap"><b>الفخ:</b> ${d.trap}</p>
-  <div class="ex"><h3>مثال محلول</h3>${qBody(q, n > 1)}<ol class="sol">${q.s.slice(0, n).map(x => `<li>${x}</li>`).join('')}</ol>${end ? `<p style="margin-top:10px;font-size:19px"><b>الجواب: ${q.o[q.k].t}</b></p>` : '<button id="st">الخطوة التالية</button>'}</div>
+  <div class="ex"><h3>${it.al ? 'مثال ثاني بشكل مختلف' : 'مثال محلول'}</h3>${qBody(q, n > 1)}<ol class="sol">${q.s.slice(0, n).map(x => `<li>${x}</li>`).join('')}</ol>${end ? `<p style="margin-top:10px;font-size:19px"><b>الجواب: ${q.o[q.k].t}</b></p>` : '<button id="st">الخطوة التالية</button>'}</div>
   <div class="act"><button class="${end ? 'go' : ''}" id="nx">فهمت، جرّبني</button><button class="txt" id="an">مثال ثاني</button></div></div>`, n === 1);
-  $('#ex').onclick = exit; $('#nx').onclick = nextI; $('#an').onclick = () => { it.s = pickSeed(S, it.id); card(it); }; $('#st') && ($('#st').onclick = () => { card(it, n + 1); ($('#st') || $('#nx')).focus({ preventScroll: true }); });
+  $('#ex').onclick = exit; $('#nx').onclick = nextI; $('#an').onclick = () => { it.s = pickSeed(S, it.id); it.al = 1; save(); card(it); }; $('#st') && ($('#st').onclick = () => { card(it, n + 1); ($('#st') || $('#nx')).focus({ preventScroll: true }); });
 }
 function ask(it) {
   const c = S.cur, q = makeQ(it.id, it.s), d = IDEAS[it.id], ans = it.r !== undefined, ok = it.r === q.k, prev = c.items[c.p - 1], sameP = prev && prev.t === 'q' && q.pas !== undefined && makeQ(prev.id, prev.s).pas === q.pas;
-  show(`<div class="run">${head(c)}<div class="row"><span class="tag">${it.x ? 'نفس الفكرة بسؤال ثاني' : ans ? d.name : IDEAS[it.id].sec === 'q' ? 'كمي' : 'لفظي'}</span></div>${qBody(q, sameP && !ans)}${opts(q, it.r, ans)}
+  show(`<div class="run">${head(c)}<div class="row"><span class="tag">${it.x ? 'نفس الفكرة بسؤال ثاني' : ans ? d.name : it.mx ? 'خليط الدرس: أي قاعدة تنطبق هنا؟' : IDEAS[it.id].sec === 'q' ? 'كمي' : 'لفظي'}</span></div>${qBody(q, sameP && !ans)}${opts(q, it.r, ans)}
   ${ans ? `<div class="fb ${ok ? '' : it.r < 0 ? 'unk' : 'bad'}" id="fb" tabindex="-1">${ok ? `<h3 class="ok">صح</h3><details${it.x ? ' open' : ''}><summary>قارن طريقتك بهذي</summary>${sol(q)}<p style="margin-top:8px"><b>القاعدة:</b> ${d.rule}</p></details>` : `<h3>${it.r < 0 ? 'تمام، نتعلمها الحين' : 'مو هذي'}</h3>${why(q, it.r)}`}</div>
   <div class="act"><button class="go" id="nx">التالي</button>${ok && !it.g ? '<button class="txt" id="gs">كنت أخمّن</button>' : ''}</div>` : '<div class="act"><button id="dk">ما أعرف</button></div>'}</div>`, !ans);
   $('#ex').onclick = exit;
@@ -221,7 +227,7 @@ function tips(d, i) { show(`<div class="wrap nar stack"><h1>ليلة الاخت�
 /* ===== تدريب حر ===== */
 function bank() {
   const m = q => mods(S.track, q).map(x => `<option value="${x.id}">${x.t}</option>`).join('');
-  show(`<div class="wrap nar stack"><h1>تدريب حر</h1><p class="mut" style="font-size:18px">غير مربوط بالأيام. الأسئلة تتغير أرقامها وكلماتها كل مرة، وأخطاؤك هنا تدخل في مراجعاتك.</p><form id="bf" class="panel stack"><div><label for="bm">الموضوع</label><select id="bm"><option value="weak">أضعف أفكاري</option><option value="hot">الأفكار اللي تتكرر في التجميعات</option><option value="mix">قسم كامل مخلوط مثل الاختبار (24 سؤال)</option><optgroup label="الكمي">${m(true)}</optgroup><optgroup label="اللفظي">${m(false)}</optgroup></select></div><div><label for="bn">عدد الأسئلة</label><select id="bn"><option>10</option><option>15</option><option>20</option><option>30</option></select></div><fieldset style="border:0;padding:0;margin:0"><legend style="padding:0;margin-bottom:6px;font-weight:500">الطريقة</legend><div class="chips"><label><input type="radio" name="bk" id="bk1" value="learn" checked>شرح بعد كل سؤال</label><label><input type="radio" name="bk" id="bk2" value="exam">بالوقت والتصحيح في الأخير</label></div></fieldset><button class="go">ابدأ</button></form></div>`);
+  show(`<div class="wrap nar stack"><h1>تدريب حر</h1><p class="mut" style="font-size:18px">غير مربوط بالأيام. الأسئلة تتغير أرقامها وشكلها كل مرة، وأخطاؤك هنا تدخل في مراجعاتك.</p><form id="bf" class="panel stack"><div><label for="bm">الموضوع</label><select id="bm"><option value="weak">أضعف أفكاري</option><option value="hot">الأفكار اللي تتكرر في التجميعات</option><option value="mix">قسم كامل مخلوط مثل الاختبار (24 سؤال)</option><optgroup label="الكمي">${m(true)}</optgroup><optgroup label="اللفظي">${m(false)}</optgroup></select></div><div><label for="bn">عدد الأسئلة</label><select id="bn"><option>10</option><option>15</option><option>20</option><option>30</option></select></div><fieldset style="border:0;padding:0;margin:0"><legend style="padding:0;margin-bottom:6px;font-weight:500">الطريقة</legend><div class="chips"><label><input type="radio" name="bk" id="bk1" value="learn" checked>شرح بعد كل سؤال</label><label><input type="radio" name="bk" id="bk2" value="exam">بالوقت والتصحيح في الأخير</label></div></fieldset><button class="go">ابدأ</button></form></div>`);
   $('#bf').onsubmit = e => { e.preventDefault(); const v = $('#bm').value, n = +$('#bn').value, u = new Set(); let it; const okT = i => !(S.track === 'n' && MOD[IDEAS[i].mod].cat === 'al'); if (v === 'mix') it = section(S, u, freshPass(S, 1)[0]); else if (v === 'hot') it = weave(many(S, [...HOT].filter(okT), n, u)); else if (v === 'weak') { const w = Object.keys(S.ideas).filter(i => S.ideas[i].w && okT(i)).sort((a, b) => S.ideas[a].b - S.ideas[b].b || S.ideas[b].w - S.ideas[a].w).slice(0, 10); if (!w.length) return toast('ما عندك أخطاء مسجلة للحين. اختر موضوع ثاني.'); it = weave(many(S, w, n, u)); } else it = MOD[v].cat === 'r' ? freshPass(S, Math.ceil(n / 4)).flatMap(p => passage(S, p)).slice(0, n) : MOD[v].q ? weave(many(S, MOD[v].ideas, n, u)) : many(S, MOD[v].ideas, n, u); startQ({ d: Math.min(S.day, 30), bank: 1, name: $('#bm').selectedOptions[0].textContent, mode: document.querySelector('[name=bk]:checked').value, items: it }); };
 }
 
@@ -245,23 +251,39 @@ function level() {
 /* ===== حسابي ===== */
 function me() {
   show(`<div class="wrap nar stack"><h1 id="mn"></h1><p style="font-size:18px">${S.track === 's' ? 'المسار العلمي' : 'المسار النظري'}. الحفظ على هذا المتصفح بس.</p><div class="panel stack"><h2>نقل الحفظ لجهاز ثاني</h2><p>انسخ الرمز وأرسله لنفسك، وافتح الموقع من الجهاز الثاني واختر "عندي رمز نقل". انسخه من فترة لفترة كنسخة احتياطية.</p><button class="go" id="cp">نسخ رمز النقل</button><textarea id="cd" rows="3" dir="ltr" readonly aria-label="رمز النقل" hidden></textarea><button class="txt" id="im">استرجاع من رمز</button></div>
+  <div class="panel stack"><h2>شكل الأرقام</h2><p>نموذج قياس مكتوب بأرقام <bdo dir="rtl">١٢٣</bdo>، فخلها كذا عشان تتعود عينك. اتجاه القراءة من اليمين في الحالتين.</p><div class="chips"><label><input type="radio" name="dg" id="dga" value="ar"${DB.dg === 'en' ? '' : ' checked'}>مثل الاختبار</label><label><input type="radio" name="dg" id="dge" value="en"${DB.dg === 'en' ? ' checked' : ''}>أرقام إنجليزية</label></div></div>
   <div class="panel stack"><h2>المسار</h2><p>النظري ما فيه جبر، وثلاثة أرباعه لفظي. التغيير يعيد ترتيب الأيام الباقية.</p><button id="tr">غيّره إلى ${S.track === 's' ? 'النظري' : 'العلمي'}</button></div>
   <div class="row"><button class="pri" id="out">تبديل المستخدم</button><button class="txt" id="rs">ابدأ من جديد</button></div></div>`);
-  $('#mn').textContent = S.name; $('#cp').onclick = async () => { const t = await pack(), a = $('#cd'); a.value = t; a.hidden = false; try { await navigator.clipboard.writeText(t); toast('تم نسخ الرمز.'); } catch (e) { a.focus(); a.select(); toast('ما قدرنا ننسخه تلقائيًا. انسخه من المربع.'); } };
+  $('#mn').textContent = S.name; app.querySelectorAll('[name=dg]').forEach(e => e.onchange = () => { DB.dg = e.value; save(); digits(); me(); }); $('#cp').onclick = async () => { const t = await pack(), a = $('#cd'); a.value = t; a.hidden = false; try { await navigator.clipboard.writeText(t); toast('تم نسخ الرمز.'); } catch (e) { a.focus(); a.select(); toast('ما قدرنا ننسخه تلقائيًا. انسخه من المربع.'); } };
   $('#im').onclick = importView; $('#out').onclick = () => { save(); history.replaceState(null, '', '#today'); login(); }; $('#tr').onclick = () => { S.track = S.track === 's' ? 'n' : 's'; S.cur = null; if (S.dx) S.dx = null; if (S.plan && S.day < 29) makePlan(S, any(S.day) ? S.day + 1 : S.day); save(); me(); toast('تغير المسار.'); };
   $('#rs').onclick = e => { const b = e.currentTarget; if (!b.dataset.y) { b.dataset.y = 1; b.textContent = `اضغط مرة ثانية لمسح تقدم ${S.name} كله`; return; } S = fresh(S.name, S.track); save(); location.hash = 'today'; };
+}
+
+/* ===== كيف تقرأ المسألة ===== */
+const howRead = () => { const l = (e, t) => `<li><span class="hx">${M(e)}</span><span>${t}</span></li>`; return `<ul class="how">
+  ${l('9 − 4 + 2', 'ابدأ من اليمين: تسعة، ناقص أربعة، زائد اثنين. مو من اليسار مثل الإنجليزي.')}
+  ${l(`8 − 3 ≠ 3 − 8`, 'الاتجاه يفرق في الطرح والقسمة. الأولى ثمانية ناقص ثلاثة، ولو قرأتها بالعكس يتغير الجواب.')}
+  ${l(`${N(-5)} + 7`, 'العلامة تخص العدد اللي بعدها على يسارها. هنا الخمسة سالبة والسبعة موجبة.')}
+  ${l(`${P(2, 3)} = 2 × 2 × 2`, 'الأس هو الرقم الصغير فوق على يسار العدد: اثنين أس ثلاثة.')}
+  ${l(`3${R(16)} = 3 × 4`, 'الجذر مفتوح لليسار، والعدد اللي على يمينه مضروب فيه.')}
+  ${l(`${F(3, 4)} من 20`, 'الكسر: البسط فوق والمقام تحت.')}</ul>`; };
+function howView(next) {
+  show(`<div class="wrap nar stack"><h1>كيف تقرأ المسألة في القدرات</h1><p style="font-size:19px">أرقام الاختبار واتجاهه عربي، من اليمين لليسار. خذ نصف دقيقة هنا قبل الأسئلة، لأن القراءة بالعكس تغيّر الجواب.</p>${howRead()}<p class="mut">وفي أسئلة المقارنة: القيمة الأولى على اليمين والثانية على اليسار. تلقى هذي الصفحة في "الدليل" متى ما احتجتها.</p><button class="go" id="hg">واضح، ابدأ</button></div>`);
+  $('#hg').onclick = () => { S.hr = 1; save(); next(); };
 }
 
 /* ===== الدليل ===== */
 function about() {
   show(`<div class="wrap nar stack"><h1>الدليل</h1>
+  <h2>كيف تقرأ المسألة في القدرات</h2>${howRead()}<p class="mut sm">مأخوذ من طريقة كتابة المسائل في النموذج التجريبي لقياس: أرقام ١٢٣، والمسألة من اليمين، والأس على يسار العدد، والقيمة الأولى في المقارنة على اليمين. لو طلعت لك الأرقام بشكل 123 فالاتجاه نفسه.</p>
   <h2>ليش الخطة بهذا الشكل</h2><ul class="list" style="font-size:18px">
   <li><b>موضوع واحد للشرح، ثم تدريب مخلوط.</b> في تجربة على 787 طالب، اللي خلطوا مسائل الرياضيات جابوا 61% في اختبار بعد شهر أو أكثر، مقابل 38% للي حلوا كل موضوع لحاله (<a href="https://ies.ed.gov/ncee/wwc/Study/88770" target="_blank" rel="noopener">Rohrer وزملاؤه، 2020</a>). فكل يوم له موضوع كمي واحد عشان ما تتشتت، وبعده تدريب يخلطه مع اللي قبله.</li>
-  <li><b>اللفظي نوع واحد في اليوم.</b> في تحليل جمع 59 دراسة، الخلط نفع في الرياضيات، ومع الكلمات كان التركيز على نوع واحد أفضل (<a href="https://pubmed.ncbi.nlm.nih.gov/31556629/" target="_blank" rel="noopener">Brunmair وRichter، 2019</a>). الخلط في اللفظي يجي في المراجعات الأسبوعية بس.</li>
+  <li><b>اللفظي نوع واحد في اليوم.</b> في تحليل جمع 59 دراسة، الخلط نفع في الرياضيات، ومع الكلمات كان التركيز على نوع واحد أفضل (<a href="https://pubmed.ncbi.nlm.nih.gov/31556629/" target="_blank" rel="noopener">Brunmair وRichter، 2019</a>). فكل يوم له نوع لفظي واحد، والخلط بين الأنواع يجي في المراجعات الأسبوعية.</li>
+  <li><b>شكل السؤال يتغير، مو الأرقام بس.</b> كل فكرة كمية لها 4 أشكال أو أكثر: مرة المجهول في الأول ومرة في الأخير، ومرة حالة تكسر النمط. وآخر كل درس خليط ما نقول لك فيه أي قاعدة تستخدم، لأن الاختبار ما يقول لك.</li>
   <li><b>أسئلة ومراجعات متباعدة بدل إعادة القراءة.</b> من عشر طرق مذاكرة، أخذت اختبار النفس وتوزيع المذاكرة أعلى تقييم، وأخذت إعادة القراءة والتظليل تقييم منخفض (<a href="https://pubmed.ncbi.nlm.nih.gov/26173288/" target="_blank" rel="noopener">Dunlosky وزملاؤه، 2013</a>). الفكرة ترجع لك بعد يوم، ثم 3، ثم 7، ثم 12.</li>
   <li><b>مثال محلول قبل السؤال للي ناسي.</b> الأمثلة المحلولة ترفع أداء الرياضيات (<a href="https://doi.org/10.1007/s10648-023-09745-1" target="_blank" rel="noopener">Barbieri وزملاؤها، 2023</a>)، وفايدتها أكبر للمبتدئ. عشان كذا الموضوع اللي تعرف بعضه يبدأ معك بسؤال مو بشرح.</li></ul>
   <p class="mut">الدراسات تدل على الطريقة الأفضل في المتوسط، وما تضمن درجة معينة. في <a href="https://nber.org/system/files/working_papers/w31853/w31853.pdf" target="_blank" rel="noopener">دراسة كبيرة</a> نفع الخلط في الاختبارات القريبة وما ظهر أثره آخر السنة، فالمراجعة المستمرة مهمة.</p>
-  <h2>من وين الأسئلة</h2><p>أسئلة الموقع مكتوبة له، ومبنية على الأفكار اللي تتكرر في التجميعات، بأرقام وكلمات تتغير عشان تفهم الفكرة وما تحفظ الجواب. نصوص التجميعات نفسها ما ننسخها، وتلاقي روابطها في أيام المراجعة وهنا:</p><ul class="list">${Object.values(SRC).filter(s => s[1]).map(s => `<li><a href="${s[1]}" target="_blank" rel="noopener">${s[0]}</a> <span class="mut sm">${s[2]}</span></li>`).join('')}</ul>
+  <h2>من وين الأسئلة</h2><p>أسئلة الموقع مكتوبة له، ومبنية على الأفكار اللي تتكرر في التجميعات، بأرقام وأشكال تتغير عشان تفهم الفكرة وما تحفظ الجواب. نصوص التجميعات نفسها ما ننسخها، وتلاقي روابطها في أيام المراجعة وهنا:</p><ul class="list">${Object.values(SRC).filter(s => s[1]).map(s => `<li><a href="${s[1]}" target="_blank" rel="noopener">${s[0]}</a> <span class="mut sm">${s[2]}</span></li>`).join('')}</ul>
   <h2>عن الاختبار</h2><div class="scroll"><table><tbody><tr><th>الأسئلة والوقت</th><td>120 سؤال في 125 دقيقة، 5 أقسام، بدون آلة حاسبة</td></tr><tr><th>العلمي</th><td>55% لفظي و45% كمي</td></tr><tr><th>النظري</th><td>75% لفظي و25% كمي، بدون جبر</td></tr><tr><th>الرسوم</th><td>الرقمي 150 ريال، والورقي 100 للتسجيل المبكر و150 للمتأخر</td></tr><tr><th>المحاولات</th><td>حتى 5 خلال 3 سنوات، منها 4 رقمية، وبينها شهر على الأقل</td></tr><tr><th>صلاحية الدرجة</th><td>5 سنوات</td></tr></tbody></table></div><p class="mut sm">المصدر: <a href="https://sidaf.sa/qudrat" target="_blank" rel="noopener">سدف</a> و<a href="https://saudipedia.com/%D8%A7%D8%AE%D8%AA%D8%A8%D8%A7%D8%B1-%D8%A7%D9%84%D9%82%D8%AF%D8%B1%D8%A7%D8%AA-%D8%A7%D9%84%D8%B9%D8%A7%D9%85%D8%A9" target="_blank" rel="noopener">سعوديبيديا</a>، ديسمبر 2026. راجع <a href="https://etec.gov.sa/ar/centers/qiyas" target="_blank" rel="noopener">موقع قياس</a> قبل الحجز.</p>
   <div class="panel"><h2>إذا تخرجت من أكثر من 5 سنوات</h2><p style="margin-top:6px">القبول الموحد للجامعات <a href="https://www.moe.gov.sa/ar/knowledgecenter/eservices/Pages/unified-admission.aspx" target="_blank" rel="noopener">يشترط ألا يمر على الثانوية أكثر من 5 سنوات</a> مع استثناءات. وبعض الجامعات عندها مسار للأقدم، مثل <a href="https://uqu.edu.sa/dar/382" target="_blank" rel="noopener">السنة التأهيلية في أم القرى</a>. اسأل الجهة اللي تبيها قبل ما تدفع رسوم الاختبار.</p></div></div>`);
 }

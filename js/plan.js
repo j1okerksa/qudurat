@@ -48,11 +48,12 @@ function blocks(S, d) {
 }
 /* ===== اختيار الأسئلة ===== */
 const rnd = n => Math.floor(Math.random() * n), shuf = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1);[a[i], a[j]] = [a[j], a[i]]; } return a; };
-/* البنوك الثابتة: يختار الأقل ظهورًا عشان ما يحفظ. المولدات: رقم عشوائي يعني أرقام جديدة */
-function pickSeed(S, id, used) {
-  const n = IDEAS[id].n; if (!n) return 1 + rnd(9e6);
-  const ix = shuf([...Array(n).keys()]).sort((a, b) => (S.seen[id + a] || 0) - (S.seen[id + b] || 0)), i = ix.find(x => !used || !used.has(id + x)) ?? ix[0]; if (used) used.add(id + i);
-  S.seen[id + i] = (S.seen[id + i] || 0) + 1; return i + n * rnd(9999);
+/* يختار الشكل الأقل ظهورًا عشان ما يحفظ: في الكمي تركيب السؤال (والأرقام عشوائية)، وفي اللفظي السؤال نفسه.
+   أول مثال لفكرة جديدة يكون الشكل الأساسي (first) */
+function pickSeed(S, id, used, first) {
+  const gn = IDEAS[id].gens, n = gn ? gn.length : IDEAS[id].n; if (!n) return 1 + rnd(9e6);
+  const ix = shuf([...Array(n).keys()]).sort((a, b) => (S.seen[id + a] || 0) - (S.seen[id + b] || 0)), i = first && !S.seen[id + 0] ? 0 : ix.find(x => !used || !used.has(id + x)) ?? ix[0]; if (used) used.add(id + i);
+  S.seen[id + i] = (S.seen[id + i] || 0) + 1; return gn ? (i + n) * VS + 1 + rnd(9e6) : i + n * rnd(9999);
 }
 const Q = (S, id, used) => ({ t: 'q', id, s: pickSeed(S, id, used) });
 /* نص كامل مع أسئلته */
@@ -61,15 +62,19 @@ const passSeen = (S, p) => { const o = RQ.filter(x => x.p === p)[0], b = RQ.filt
 const freshPass = (S, n) => shuf([...RP.keys()]).sort((a, b) => passSeen(S, a) - passSeen(S, b)).slice(0, n);
 /* يخلط بحيث ما يجي سؤالين ورا بعض من نفس الموضوع */
 function weave(a) { a = shuf(a); const o = []; while (a.length) { const l = o[o.length - 1]; let i = a.findIndex(x => !l || IDEAS[x.id].mod !== IDEAS[l.id].mod); if (i < 0) i = 0; o.push(a.splice(i, 1)[0]); } return o; }
+/* خليط بدون ما تتكرر نفس الفكرة ورا بعض */
+function apart(a, last) { a = shuf(a); const o = []; while (a.length) { const l = o[o.length - 1] || last; let i = a.findIndex(x => !l || x.id !== l.id); if (i < 0) i = 0; o.push(a.splice(i, 1)[0]); } return o; }
 const many = (S, ids, n, used) => { const o = []; let b = []; while (o.length < n && ids.length) { if (!b.length) b = shuf(ids); o.push(Q(S, b.pop(), used)); } return o; };
 const due = (S, d, f) => Object.keys(S.ideas).filter(i => IDEAS[i] && (!f || IDEAS[i].sec === f) && S.ideas[i].due <= d && !(S.track === 'n' && MOD[IDEAS[i].mod].cat === 'al')).sort((a, b) => S.ideas[a].b - S.ideas[b].b || S.ideas[a].due - S.ideas[b].due);
 const taught = (S, d, q) => { const o = new Set(); for (let i = 1; i < d; i++) if (S.plan[i] && S.plan[i][q ? 'q' : 'v']) MOD[S.plan[i][q ? 'q' : 'v']].ideas.forEach(x => o.add(x)); return [...o]; };
 function lesson(S, k, again) {
   const m = MOD[k], out = [], used = new Set(), know = again || (S.lv[k] || 0) > 0, n = m.q ? (m.ideas.length > 4 ? 2 : 3) : Math.max(2, Math.round(10 / m.ideas.length));
   if (m.cat === 'r') { m.ideas.forEach(i => out.push({ t: 'c', id: i, s: pickSeed(S, i, used) })); return out.concat(...(again ? freshPass(S, 2) : m.pas).map(p => passage(S, p))); }
-  /* اللي يعرف شوي يجرب أول بعدين يشوف الشرح، واللي ناسي يشوف مثال محلول أول */
-  for (const i of m.ideas) { const c = { t: 'c', id: i, s: pickSeed(S, i, used) }, q = many(S, [i], Math.min(n, IDEAS[i].n || 99), used); out.push(...(know ? [q[0], c, ...q.slice(1)] : [c, ...q])); }
-  return out;
+  /* اللي يعرف شوي يجرب أول بعدين يشوف الشرح، واللي ناسي يشوف مثال محلول أول.
+     بعد الشرح سؤال أو اثنين على نفس الفكرة، والباقي خليط آخر الدرس: لازم يقرر بنفسه أي قاعدة تنطبق */
+  const tail = [], near = m.ideas.length < 2 ? 99 : m.q ? 1 : Math.max(1, n - 2);
+  for (const i of m.ideas) { const c = { t: 'c', id: i, s: pickSeed(S, i, used, 1) }, q = many(S, [i], Math.min(n, IDEAS[i].n || 99), used); out.push(...(know ? [q[0], c, ...q.slice(1, near)] : [c, ...q.slice(0, near)])); tail.push(...q.slice(near)); }
+  return out.concat(apart(tail, out[out.length - 1]).map(x => ({ ...x, mx: 1 })));
 }
 const BP = { s: { r: 1, a: 5, e: 2, c: 2, ar: 6, ge: 2, da: 2, al: 1 }, n: { r: 1, a: 7, e: 4, c: 3, ar: 3, ge: 2, da: 1 } };
 function section(S, used, ps) {

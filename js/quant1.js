@@ -2,13 +2,13 @@
    المولّد يرجع: q السؤال، a الجواب، w [[خيار غلط، ليش غلط]...]، s خطوات الحل، u الوحدة، fig رسم. */
 const gcd = (a, b) => b ? gcd(b, a % b) : Math.abs(a);
 const D = x => String(+(+x).toFixed(4));
-const N = x => x < 0 ? `<bdi dir="ltr">−${D(-x)}</bdi>` : D(x);
+const N = x => x < 0 ? `<bdi class="ng">−${D(-x)}</bdi>` : D(x);
 const F = (a, b) => `<span class="fr"><b>${a}</b><i>${b}</i></span>`;
 const fr = (a, b) => { const g = gcd(a, b); a /= g; b /= g; return b === 1 ? String(a) : F(a, b); };
 const P = (b, e) => `<span class="pw">${b}<sup>${e}</sup></span>`;
-const R = x => `<span class="rt">√<u>${x}</u></span>`;
-const cR = (c, x) => x === 1 ? String(c) : c === 1 ? R(x) : `<span class="rt">${c}√<u>${x}</u></span>`;
-const L = s => `<bdi dir="ltr">${s}</bdi>`;
+const R = x => `<span class="rt"><s>√</s><u>${x}</u></span>`;
+const cR = (c, x) => x === 1 ? String(c) : c === 1 ? R(x) : `<span class="rt">${c}<s>√</s><u>${x}</u></span>`;
+const L = s => `<bdo dir="ltr">${s}</bdo>`;
 const M = s => `<span class="m">${s}</span>`;
 const WORD = {
   عامل: ['عمال', 'عاملًا', 'عامل', 'عاملين'], يوم: ['أيام', 'يومًا', 'يوم', 'يومين'], ساعة: ['ساعات', 'ساعة', 'ساعة', 'ساعتين'],
