@@ -53,7 +53,7 @@ const NAV = { today: 'اليوم', plan: 'الخطة', bank: 'تدريب', mista
 function route() {
   if (!S) return login(); stop(); const h = location.hash.slice(1) || 'today';
   $('#nav').innerHTML = Object.keys(NAV).map(k => `<a href="#${k}"${k === h ? ' aria-current="page"' : ''}>${NAV[k]}</a>`).join('');
-  if (h === 'me') return me(); if (h === 'about') return about(); if (!S.plan) return S.dx ? dxRun() : dxIntro();
+  if (h === 'me') return me(); if (h === 'about') return about(); if (h === 'videos') return videos(); if (!S.plan) return S.dx ? dxRun() : dxIntro();
   ({ today: () => dayView(S.day), plan: planView, bank, mistakes, level })[h]?.() ?? 0; if (!NAV[h]) location.hash = 'today';
 }
 addEventListener('hashchange', route);
@@ -125,8 +125,18 @@ const exit = () => { stop(); save(); route(); };
 const opts = (q, sel, rev) => `<ul class="opts ${q.o.some(o => o.t.replace(/<[^>]+>/g, '').length > 24) ? 'long' : ''}">${q.o.map((o, i) => `<li><button data-i="${i}" class="${rev ? (i === q.k ? 'r' : i === sel ? 'x' : '') : i === sel ? 'sel' : ''}"${rev ? ' disabled' : ''}><i>${rev && i === q.k ? '✓' : rev && i === sel ? '✕' : 'أبجد'[i]}</i><span>${o.t}${rev && i === sel ? `<span class="sm"> (اختيارك)</span>` : ''}</span></button></li>`).join('')}</ul>`;
 const qBody = (q, closed) => `${q.pas !== undefined ? `<details class="pas"${closed ? '' : ' open'}><summary>النص: ${RP[q.pas].t}</summary><p>${RP[q.pas].x}</p></details>` : ''}<p class="qt">${q.q}</p>${q.cmp ? `<div class="cmp"><div><small>القيمة الأولى</small>${q.cmp[0]}</div><div><small>القيمة الثانية</small>${q.cmp[1]}</div></div>` : ''}${q.fig || ''}`;
 const sol = q => `<ol class="sol">${q.s.map(x => `<li>${x}</li>`).join('')}</ol>`;
+/* مقاطع الشرح. يشتغل المقطع داخل الصفحة، وفي نسخة Claude يفتح في يوتيوب لأنها ما تسمح بالفيديو المضمّن */
+const EMB = !/claude/.test(location.hostname), min = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, vUrl = v => `https://www.youtube.com/watch?v=${v.id}${v.a ? `&t=${v.a}s` : ''}`;
+const vRow = (x, t) => { const v = vPart(x); return `<div class="vd"><a href="${vUrl(v)}" target="_blank" rel="noopener" data-vid="${x}"><i></i><span><b>${t || (v.g ? 'يشرح الموضوع عمومًا' : v.d <= 330 ? 'شرح قصير' : 'شرح أطول')}</b><small><bdi>${v.ch}</bdi>، ${min(v.d)} دقيقة${v.a ? `، يبدأ من ${min(v.a)}` : ''}</small></span></a></div>`; };
+const vids = (id, t) => `<details class="vids"><summary>${t}</summary>${VID[id].map(x => vRow(x)).join('')}</details>`;
+app.addEventListener('click', e => {
+  const a = e.target.closest('[data-vid],[data-vx]'); if (!a) return; const box = a.closest('.vd'), x = a.dataset.vid || a.dataset.vx, t = box.dataset.t || '';
+  if (a.dataset.vx) { box.innerHTML = box.old; box.querySelector('a').focus({ preventScroll: true }); return; }
+  if (!EMB || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); const v = vPart(x); app.querySelectorAll('[data-vx]').forEach(b => b.click()); box.old = box.innerHTML;
+  box.innerHTML = `<div class="vf"><iframe src="https://www.youtube-nocookie.com/embed/${v.id}?autoplay=1&playsinline=1&rel=0&hl=ar${v.a ? '&start=' + v.a : ''}${v.b ? '&end=' + v.b : ''}" title="فيديو شرح من ${esc(v.ch)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div><div class="row sp sm"><a href="${vUrl(v)}" target="_blank" rel="noopener">ما اشتغل؟ افتحه في يوتيوب</a><button class="txt" data-vx="${x}">إغلاق الفيديو</button></div>`;
+});
 /* شرح الغلط: ليش اختيارك غلط، وش الصح، وليش */
-const why = (q, sel) => { const d = IDEAS[q.id]; return `${sel >= 0 ? `<section><h4 class="no">ليش «${q.o[sel].t}» غلط؟</h4><p>${q.o[sel].y}</p></section>` : ''}<section><h4 class="ok">الصح: ${q.o[q.k].t}</h4></section><section><h4>ليش هو الصح؟</h4>${sol(q)}</section><section><h4>الفكرة اللي تمسكها</h4><p>${d.rule}</p></section>`; };
+const why = (q, sel) => { const d = IDEAS[q.id]; return `${sel >= 0 ? `<section><h4 class="no">ليش «${q.o[sel].t}» غلط؟</h4><p>${q.o[sel].y}</p></section>` : ''}<section><h4 class="ok">الصح: ${q.o[q.k].t}</h4></section><section><h4>ليش هو الصح؟</h4>${sol(q)}</section><section><h4>الفكرة اللي تمسكها</h4><p>${d.rule}</p></section>${vids(q.id, 'لسه مو واضحة؟ شوفها بفيديو')}`; };
 
 /* يحدّث حالة الفكرة: صح يبعد موعد مراجعتها، وغلط يرجعها بكرة */
 const GAP = [1, 1, 3, 7, 12, 20];
@@ -140,13 +150,14 @@ function learn() {
 }
 const head = c => `<div class="row sp"><b>${c.name}</b><button class="txt" id="ex">حفظ وخروج</button></div><div class="prog" role="progressbar" aria-valuenow="${c.p}" aria-valuemax="${c.items.length}" aria-label="التقدم"><i style="width:${pct(c.p, c.items.length)}%"></i></div>`;
 const nextI = () => { S.cur.p++; save(); learn(); };
-function card(it, n = 1) {
-  const c = S.cur, d = IDEAS[it.id], q = makeQ(it.id, it.s), end = n >= q.s.length;
+function card(it) {
+  const c = S.cur, d = IDEAS[it.id], q = makeQ(it.id, it.s);
   show(`<div class="run stack">${head(c)}<div><div class="row"><span class="tag">شرح</span>${HOT.has(it.id) ? '<span class="tag hot">فكرة تتكرر في التجميعات</span>' : ''}</div><h1 style="font-size:28px;margin-top:10px">${d.name}</h1></div>
-  <p class="rule">${d.rule}</p><p class="trap"><b>الفخ:</b> ${d.trap}</p>
-  <div class="ex"><h3>${it.al ? 'مثال ثاني بشكل مختلف' : 'مثال محلول'}</h3>${qBody(q, n > 1)}<ol class="sol">${q.s.slice(0, n).map(x => `<li>${x}</li>`).join('')}</ol>${end ? `<p style="margin-top:10px;font-size:19px"><b>الجواب: ${q.o[q.k].t}</b></p>` : '<button id="st">الخطوة التالية</button>'}</div>
-  <div class="act"><button class="${end ? 'go' : ''}" id="nx">فهمت، جرّبني</button><button class="txt" id="an">مثال ثاني</button></div></div>`, n === 1);
-  $('#ex').onclick = exit; $('#nx').onclick = nextI; $('#an').onclick = () => { it.s = pickSeed(S, it.id); it.al = 1; save(); card(it); }; $('#st') && ($('#st').onclick = () => { card(it, n + 1); ($('#st') || $('#nx')).focus({ preventScroll: true }); });
+  <p class="rule">${d.rule}</p><p class="trap"><b>الفخ:</b> ${d.trap}</p>${vids(it.id, 'تفضّل الشرح بالفيديو؟')}
+  <div class="ex" id="xb"></div>
+  <div class="act"><button id="nx">فهمت، جرّبني</button><button class="txt" id="an">مثال ثاني</button></div></div>`);
+  const step = n => { const end = n >= q.s.length; $('#xb').innerHTML = `<h3>${it.al ? 'مثال ثاني بشكل مختلف' : 'مثال محلول'}</h3>${qBody(q, n > 1)}<ol class="sol">${q.s.slice(0, n).map(x => `<li>${x}</li>`).join('')}</ol>${end ? `<p style="margin-top:10px;font-size:19px"><b>الجواب: ${q.o[q.k].t}</b></p>` : '<button id="st">الخطوة التالية</button>'}`; $('#nx').classList.toggle('go', end); $('#st') && ($('#st').onclick = () => { step(n + 1); ($('#st') || $('#nx')).focus({ preventScroll: true }); }); };
+  step(1); $('#ex').onclick = exit; $('#nx').onclick = nextI; $('#an').onclick = () => { it.s = pickSeed(S, it.id); it.al = 1; save(); card(it); };
 }
 function ask(it) {
   const c = S.cur, q = makeQ(it.id, it.s), d = IDEAS[it.id], ans = it.r !== undefined, ok = it.r === q.k, prev = c.items[c.p - 1], sameP = prev && prev.t === 'q' && q.pas !== undefined && makeQ(prev.id, prev.s).pas === q.pas;
@@ -227,8 +238,15 @@ function tips(d, i) { show(`<div class="wrap nar stack"><h1>ليلة الاخت�
 /* ===== تدريب حر ===== */
 function bank() {
   const m = q => mods(S.track, q).map(x => `<option value="${x.id}">${x.t}</option>`).join('');
-  show(`<div class="wrap nar stack"><h1>تدريب حر</h1><p class="mut" style="font-size:18px">غير مربوط بالأيام. الأسئلة تتغير أرقامها وشكلها كل مرة، وأخطاؤك هنا تدخل في مراجعاتك.</p><form id="bf" class="panel stack"><div><label for="bm">الموضوع</label><select id="bm"><option value="weak">أضعف أفكاري</option><option value="hot">الأفكار اللي تتكرر في التجميعات</option><option value="mix">قسم كامل مخلوط مثل الاختبار (24 سؤال)</option><optgroup label="الكمي">${m(true)}</optgroup><optgroup label="اللفظي">${m(false)}</optgroup></select></div><div><label for="bn">عدد الأسئلة</label><select id="bn"><option>10</option><option>15</option><option>20</option><option>30</option></select></div><fieldset style="border:0;padding:0;margin:0"><legend style="padding:0;margin-bottom:6px;font-weight:500">الطريقة</legend><div class="chips"><label><input type="radio" name="bk" id="bk1" value="learn" checked>شرح بعد كل سؤال</label><label><input type="radio" name="bk" id="bk2" value="exam">بالوقت والتصحيح في الأخير</label></div></fieldset><button class="go">ابدأ</button></form></div>`);
+  show(`<div class="wrap nar stack"><h1>تدريب حر</h1><p class="mut" style="font-size:18px">غير مربوط بالأيام. الأسئلة تتغير أرقامها وشكلها كل مرة، وأخطاؤك هنا تدخل في مراجعاتك.</p><p><a href="#videos">مقاطع شرح لكل فكرة</a>، إذا تبي تراجع الشرح قبل ما تتدرب.</p><form id="bf" class="panel stack"><div><label for="bm">الموضوع</label><select id="bm"><option value="weak">أضعف أفكاري</option><option value="hot">الأفكار اللي تتكرر في التجميعات</option><option value="mix">قسم كامل مخلوط مثل الاختبار (24 سؤال)</option><optgroup label="الكمي">${m(true)}</optgroup><optgroup label="اللفظي">${m(false)}</optgroup></select></div><div><label for="bn">عدد الأسئلة</label><select id="bn"><option>10</option><option>15</option><option>20</option><option>30</option></select></div><fieldset style="border:0;padding:0;margin:0"><legend style="padding:0;margin-bottom:6px;font-weight:500">الطريقة</legend><div class="chips"><label><input type="radio" name="bk" id="bk1" value="learn" checked>شرح بعد كل سؤال</label><label><input type="radio" name="bk" id="bk2" value="exam">بالوقت والتصحيح في الأخير</label></div></fieldset><button class="go">ابدأ</button></form></div>`);
   $('#bf').onsubmit = e => { e.preventDefault(); const v = $('#bm').value, n = +$('#bn').value, u = new Set(); let it; const okT = i => !(S.track === 'n' && MOD[IDEAS[i].mod].cat === 'al'); if (v === 'mix') it = section(S, u, freshPass(S, 1)[0]); else if (v === 'hot') it = weave(many(S, [...HOT].filter(okT), n, u)); else if (v === 'weak') { const w = Object.keys(S.ideas).filter(i => S.ideas[i].w && okT(i)).sort((a, b) => S.ideas[a].b - S.ideas[b].b || S.ideas[b].w - S.ideas[a].w).slice(0, 10); if (!w.length) return toast('ما عندك أخطاء مسجلة للحين. اختر موضوع ثاني.'); it = weave(many(S, w, n, u)); } else it = MOD[v].cat === 'r' ? freshPass(S, Math.ceil(n / 4)).flatMap(p => passage(S, p)).slice(0, n) : MOD[v].q ? weave(many(S, MOD[v].ideas, n, u)) : many(S, MOD[v].ideas, n, u); startQ({ d: Math.min(S.day, 30), bank: 1, name: $('#bm').selectedOptions[0].textContent, mode: document.querySelector('[name=bk]:checked').value, items: it }); };
+}
+
+/* ===== مقاطع الشرح ===== */
+function videos() {
+  const sec = q => mods(S.track, q).filter(m => !['v14', 'v15'].includes(m.id)).map(m => `<li><details><summary>${m.t}</summary>${VMOD[m.id] ? vRow(VMOD[m.id], 'درس عن الموضوع كامل') : ''}${m.ideas.map(i => `<section class="vi"><div class="row sp"><h3>${IDEAS[i].name}</h3><button class="txt sm" data-try="${i}">جرّبني عليها</button></div>${VID[i].map(x => vRow(x)).join('')}</section>`).join('')}</details></li>`).join('');
+  show(`<div class="wrap nar stack"><h1>مقاطع الشرح</h1><p style="font-size:18px">لكل فكرة في الخطة مقطع أو اثنين من يوتيوب، كلها عن القدرات. ابدأ بالأول لأنه غالبًا أقصر، والثاني إذا بغيت زيادة. وبعد المقطع حل عليه أسئلة على طول، لأن المشاهدة لحالها تنتسى.</p><h2>الكمي</h2><ul class="list">${sec(true)}</ul><h2>اللفظي</h2><ul class="list">${sec(false)}</ul><p class="mut sm">المقاطع ملك قنواتها. لو لقيت مقطع محذوف، خذ الثاني اللي تحته.</p></div>`);
+  on('[data-try]', e => startQ({ d: Math.min(S.day, 30), bank: 1, name: IDEAS[e.dataset.try].name, mode: 'learn', items: weave(many(S, [e.dataset.try], 5, new Set())) }));
 }
 
 /* ===== أخطائي ===== */
@@ -282,6 +300,7 @@ function about() {
   <li><b>شكل السؤال يتغير، مو الأرقام بس.</b> كل فكرة كمية لها 4 أشكال أو أكثر: مرة المجهول في الأول ومرة في الأخير، ومرة حالة تكسر النمط. وآخر كل درس خليط ما نقول لك فيه أي قاعدة تستخدم، لأن الاختبار ما يقول لك.</li>
   <li><b>أسئلة ومراجعات متباعدة بدل إعادة القراءة.</b> من عشر طرق مذاكرة، أخذت اختبار النفس وتوزيع المذاكرة أعلى تقييم، وأخذت إعادة القراءة والتظليل تقييم منخفض (<a href="https://pubmed.ncbi.nlm.nih.gov/26173288/" target="_blank" rel="noopener">Dunlosky وزملاؤه، 2013</a>). الفكرة ترجع لك بعد يوم، ثم 3، ثم 7، ثم 12.</li>
   <li><b>مثال محلول قبل السؤال للي ناسي.</b> الأمثلة المحلولة ترفع أداء الرياضيات (<a href="https://doi.org/10.1007/s10648-023-09745-1" target="_blank" rel="noopener">Barbieri وزملاؤها، 2023</a>)، وفايدتها أكبر للمبتدئ. عشان كذا الموضوع اللي تعرف بعضه يبدأ معك بسؤال مو بشرح.</li></ul>
+  <p>وعشان كذا مقاطع اليوتيوب هنا قصيرة واختيارية وبعدها أسئلة. في <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3631699" target="_blank" rel="noopener">تجربتين من هارفارد</a>، اللي انقطعت محاضراتهم المصورة بأسئلة قل سرحانهم وتعلموا أحسن. <a href="#videos">كل المقاطع هنا</a>.</p>
   <p class="mut">الدراسات تدل على الطريقة الأفضل في المتوسط، وما تضمن درجة معينة. في <a href="https://nber.org/system/files/working_papers/w31853/w31853.pdf" target="_blank" rel="noopener">دراسة كبيرة</a> نفع الخلط في الاختبارات القريبة وما ظهر أثره آخر السنة، فالمراجعة المستمرة مهمة.</p>
   <h2>من وين الأسئلة</h2><p>أسئلة الموقع مكتوبة له، ومبنية على الأفكار اللي تتكرر في التجميعات، بأرقام وأشكال تتغير عشان تفهم الفكرة وما تحفظ الجواب. نصوص التجميعات نفسها ما ننسخها، وتلاقي روابطها في أيام المراجعة وهنا:</p><ul class="list">${Object.values(SRC).filter(s => s[1]).map(s => `<li><a href="${s[1]}" target="_blank" rel="noopener">${s[0]}</a> <span class="mut sm">${s[2]}</span></li>`).join('')}</ul>
   <h2>عن الاختبار</h2><div class="scroll"><table><tbody><tr><th>الأسئلة والوقت</th><td>120 سؤال في 125 دقيقة، 5 أقسام، بدون آلة حاسبة</td></tr><tr><th>العلمي</th><td>55% لفظي و45% كمي</td></tr><tr><th>النظري</th><td>75% لفظي و25% كمي، بدون جبر</td></tr><tr><th>الرسوم</th><td>الرقمي 150 ريال، والورقي 100 للتسجيل المبكر و150 للمتأخر</td></tr><tr><th>المحاولات</th><td>حتى 5 خلال 3 سنوات، منها 4 رقمية، وبينها شهر على الأقل</td></tr><tr><th>صلاحية الدرجة</th><td>5 سنوات</td></tr></tbody></table></div><p class="mut sm">المصدر: <a href="https://sidaf.sa/qudrat" target="_blank" rel="noopener">سدف</a> و<a href="https://saudipedia.com/%D8%A7%D8%AE%D8%AA%D8%A8%D8%A7%D8%B1-%D8%A7%D9%84%D9%82%D8%AF%D8%B1%D8%A7%D8%AA-%D8%A7%D9%84%D8%B9%D8%A7%D9%85%D8%A9" target="_blank" rel="noopener">سعوديبيديا</a>، ديسمبر 2026. راجع <a href="https://etec.gov.sa/ar/centers/qiyas" target="_blank" rel="noopener">موقع قياس</a> قبل الحجز.</p>
